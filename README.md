@@ -46,6 +46,7 @@ never sinks into a wall.
 | `[HUD] CompassSpan` | degrees the compass tape shows |
 | `[HUD] RequireATAK` | team markers and waypoints only while you carry an ATAK |
 | `[HUD] TeamMarkers`, `TeamRange`, `Waypoints`, `WaypointHold` | markers and the waypoint button |
+| `[Gear] LastPick` | set by the plugin: the ECOTI or fusion goggle you last picked. It is put back when a respawn, a new level or a kit camo brings back the plain goggle |
 
 ## How it works
 

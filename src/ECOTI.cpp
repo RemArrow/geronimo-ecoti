@@ -691,6 +691,7 @@ static void AddEntries() {
 
 struct PendingPick { GUObject* tile = nullptr; GUObject* item = nullptr; };
 static PendingPick s_pick;
+static GUObject* s_plainPick = nullptr;  // a stock Night Vision tile being pressed
 
 static void WearPair(Object gm, int donor, Kind kind) {
     Object d = DonorObj(donor);
@@ -710,6 +711,60 @@ static void ConvertWorn() {
     uint8_t* v = gm ? MapValue(gm, "GearByCategory", kCatNightVision) : nullptr;
     if (!v) return;
     if (const Entry* e = EntryOf(*(GUObject**)(v + GearDataOff()))) WearPair(gm, e->donor, e->kind);
+}
+
+// ---- keeping it on
+//
+// Our tag only lives in the gear manager's map: the game's own outfit save can be written before it goes on (the
+// tile's press saves the stock goggle, then our pair replaces it), and the kit's camo recolours every outfit item,
+// tag included. So a respawn, a new level or a recolour brought back the plain goggle. What you picked is
+// remembered (also across launches, [Gear] LastPick) and put back when the same stock goggle shows up untagged:
+// right after a new world or pawn (the game reloading the outfit), or in place of our pair on the same pawn.
+// Picking any other Night Vision tile forgets it.
+
+static ConfigEntry<std::string> s_cfgLastPick;
+static Kind s_pickKind = KindNone;
+static int s_pickDonor = -1;
+static double s_now = 0, s_reloadUntil = 0, s_retryAt = 0;
+static GUObject* s_lastPawn = nullptr;
+static bool s_wasOurs = false;
+
+static void Remember(Kind k, int donor) {
+    if (k == s_pickKind && donor == s_pickDonor) return;
+    s_pickKind = k;
+    s_pickDonor = k ? donor : -1;
+    s_cfgLastPick.Set(k ? std::string(k == KindFusion ? "fusion:" : "ecoti:") + std::to_string(donor) : std::string());
+    Log("remembered pick: {}", k ? (k == KindFusion ? "Panoramic Fusion" : "ECOTI") : "none");
+}
+
+static void LoadPick() {
+    std::string s = s_cfgLastPick.Value();
+    size_t c = s.find(':');
+    int d = c == std::string::npos ? -1 : atoi(s.c_str() + c + 1);
+    if (d < 0 || d >= kDonorCount) return;
+    Kind k = s.rfind("fusion:", 0) == 0 ? KindFusion : s.rfind("ecoti:", 0) == 0 ? KindEcoti : KindNone;
+    if (k == KindFusion && !kDonors[d].gpnvg) return;
+    s_pickKind = k;
+    s_pickDonor = k ? d : -1;
+}
+
+static void KeepWorn() {
+    Object me = PlayerPawn();
+    if (me.ptr != s_lastPawn) { s_lastPawn = me.ptr; s_reloadUntil = s_now + 15; s_wasOurs = false; }
+    Object gm = GearManager(me);
+    uint8_t* v = gm ? MapValue(gm, "GearByCategory", kCatNightVision) : nullptr;
+    if (!v) return;
+    GUObject* data = *(GUObject**)(v + GearDataOff());
+    if (EntryOf(data)) return;  // ConvertWorn's
+    int donor = -1;
+    if (Kind k = KindOf(data, *(uint64_t*)(v + GearColorOff()), &donor)) { Remember(k, donor); s_wasOurs = true; return; }
+    bool was = s_wasOurs;
+    s_wasOurs = false;
+    if (!s_pickKind || !data || donor != s_pickDonor || (!was && s_now >= s_reloadUntil) || s_now < s_retryAt) return;
+    s_retryAt = s_now + 2;  // a client's change goes round the host first
+    Log("{} came back as the plain {} ({}) - putting it back", s_pickKind == KindFusion ? "the fusion goggle" : "the ECOTI",
+        DonorObj(donor).Name(), was ? "tag lost in place" : "outfit reloaded");
+    WearPair(gm, s_pickDonor, s_pickKind);
 }
 
 // ------------------------------------------------------------------ on the goggle
@@ -1254,12 +1309,13 @@ static void DropWaypoint() {
 
 static void Tick(double dt) {
     dt = Clamp(dt, 0, 0.1);
+    s_now += dt;
     static double check = 0, heat = 0, entries = 0, scan = 0;
     if ((entries -= dt) <= 0) { entries = 1; AddEntries(); }
     static double mine = 0;
     if ((scan -= dt) <= 0) { scan = 0.5; ScanWorld(); }
     if (s_kind == KindFusion && (mine -= dt) <= 0) { mine = 3; ScanMine(); }  // what the HUD's traces look past
-    if ((check -= dt) <= 0) { check = 0.25; ConvertWorn(); CheckGoggles(); }
+    if ((check -= dt) <= 0) { check = 0.25; ConvertWorn(); KeepWorn(); CheckGoggles(); }
     if ((heat -= dt) <= 0 || (s_heatOn != (s_cfgThermal.Value() && Active()))) { heat = 0.5; UpdateHeat(); }
     if (s_kind == KindFusion) {
         if (s_wpDown && !s_wpFired && (s_wpHeld += dt) >= s_cfgWpHold.Value()) { s_wpFired = true; DropWaypoint(); }
@@ -1339,6 +1395,8 @@ GML_AWAKE() {
     s_cfgTeam = Config.Bind("HUD", "TeamMarkers", true, "A marker on every other player, with name and range.");
     s_cfgMarkerRange = Config.Bind("HUD", "TeamRange", 1500.0f, "Team markers out to this range, m.");
     s_cfgWaypoints = Config.Bind("HUD", "Waypoints", true, "Extraction zones, the mission objective (when hosting) and your own waypoint.");
+    s_cfgLastPick = Config.Bind("Gear", "LastPick", "", "Set by the plugin: the ECOTI / fusion goggle you last picked, put back if the game reloads the plain goggle.");
+    LoadPick();
     s_cfgWpHold = Config.Bind("HUD", "WaypointHold", 0.6f, "Seconds to hold the left thumbstick in to drop a waypoint where you look (at the sky: clear it).");
 
     // A gear tile pressed: ours puts the stock goggle on through the menu, then the tagged pair (see "picking").
@@ -1346,13 +1404,39 @@ GML_AWAKE() {
     Hook(press,
          [](Object tile, GUFunction*, void*) {
              s_pick = {};
-             const Entry* e = EntryOf(tile.Get<GUObject*>("OutfitItem"));
-             if (!e) return false;
+             s_plainPick = nullptr;
+             GUObject* picked = tile.Get<GUObject*>("OutfitItem");
+             const Entry* e = EntryOf(picked);
+             if (!e) {
+                 // Another Night Vision tile: that goggle, not ours, is what you want back after a respawn.
+                 if (picked && Object(picked).Get<uint8_t>("Category") == kCatNightVision) {
+                     Remember(KindNone, -1);
+                     s_plainPick = picked;
+                 }
+                 return false;
+             }
              s_pick = {tile.ptr, e->item};
              tile.Set("OutfitItem", DonorObj(e->donor).ptr);
              return false;
          },
          [](Object tile, GUFunction*, void*) {
+             if (GUObject* plain = s_plainPick) {
+                 // The game keeps an item's colour when it is put on again with none, so the stock goggle picked
+                 // over its ECOTI pair kept our tag: it goes on with a colour no goggle has (ignored on load).
+                 s_plainPick = nullptr;
+                 Object gm = GearManager(PlayerPawn());
+                 uint8_t* v = gm ? MapValue(gm, "GearByCategory", kCatNightVision) : nullptr;
+                 if (v && *(GUObject**)(v + GearDataOff()) == plain && KindOf(plain, *(uint64_t*)(v + GearColorOff()))) {
+                     uint8_t buf[16] = {};
+                     *(GUObject**)(buf + GearDataOff()) = plain;
+                     *(uint64_t*)(buf + GearColorOff()) = NameOf("Plain");
+                     Params p(gm, "SetOutfitItem");
+                     std::memcpy(p.Ptr("GearItem"), buf, 16);
+                     p.Call();
+                     Log("off: {} picked plain", Object(plain).Name());
+                 }
+                 return;
+             }
              if (!s_pick.tile || s_pick.tile != tile.ptr) return;
              const Entry* e = EntryOf(s_pick.item);
              tile.Set("OutfitItem", s_pick.item);
@@ -1377,6 +1461,8 @@ GML_AWAKE() {
         s_heatOn = false;
         s_hud = Hud{};
         s_userWpSet = false;
+        s_reloadUntil = s_now + 15;  // the new world loads the outfit from the save
+        s_wasOurs = false;
         AddEntries();
     });
     On(GML_EVENT_TICK, [](void* data) { Tick(data ? *(float*)data : 1.0 / 90); });

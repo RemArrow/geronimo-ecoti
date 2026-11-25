@@ -394,6 +394,22 @@ static void Script() {
     add(0.3, [] { Dev("up"); });
     // ECOTI on the PVS-31 (entry 3)
     add(0.8, [] { Log("--- PVS-31 + ECOTI, picked from a gear menu tile"); PressTile(Entry(3)); });
+    // 0.1.3: the plain goggle coming back (an outfit reload / camo recolour) is put back as ours; a plain pick stays plain.
+    static const char* kPvs = "/Game/Characters/Data/DA_NightVision_PVS31_Green.DA_NightVision_PVS31_Green";
+    add(1.5, [] {
+        Log("KEEP before: worn {} '{}'", Worn(19) ? Object(Worn(19)).Name() : "none", WornColor(19));
+        // As a camo recolour does: the same goggle with another colour.
+        Object gm = Gear();
+        uint8_t buf[16] = {};
+        *(GUObject**)buf = LoadObject(kPvs).ptr;
+        *(uint64_t*)(buf + 8) = API->MakeName("MARPAT WOODLAND");
+        Params p(gm, "SetOutfitItem");
+        std::memcpy(p.Ptr("GearItem"), buf, 16);
+        p.Call();
+    });
+    add(0.1, [] { Log("KEEP stripped: worn '{}'", WornColor(19)); });
+    add(1.5, [] { Log("KEEP restored: worn '{}' ({})", WornColor(19), WornColor(19) == "ECOTI" ? "OK" : "WRONG"); PressTile(LoadObject(kPvs).ptr); });
+    add(1.5, [] { Log("KEEP plain pick: worn '{}' ({})", WornColor(19), WornColor(19) != "ECOTI" ? "OK" : "WRONG"); PressTile(Entry(3)); });
     add(1.5, [] { Log("worn after the tile: {} '{}'", Worn(19) ? Object(Worn(19)).Name() : "none", WornColor(19)); Dev("state"); Fit("pvs31 ecoti"); ViewHead(0, 60, 6); });
     add(0.6, [] { Snap("pvs31_ecoti_side"); });
     add(0.3, [] { ViewHead(55, 22, 14); });
