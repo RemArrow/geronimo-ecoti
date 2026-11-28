@@ -449,7 +449,16 @@ static void Script() {
     add(0.8, [] { Dev("state"); Snap("fusion_view"); });
     add(0.3, [] { Dev("hudwide 2.8"); });  // flat, the tubes sit at the screen's sides: stretch the HUD into them
     add(0.8, [] { Snap("fusion_hud_in_tubes"); });
-    add(0.3, [] { Dev("hudwide 1"); });
+    // What each eye's stencil lookup reads (run with -emulatestereo): R = stencil / 255, G/B = viewport UV
+    add(0.3, [] { Dev("hudmat /ECOTIDebug/M_StencilView.M_StencilView"); });
+    add(0.8, [] { Snap("stencil_view"); });
+    add(0.3, [] { Dev("hudmat /ECOTIHeat/M_ECOTIHud.M_ECOTIHud"); });  // the base material, no instance: a white plane in the tubes
+    add(0.8, [] { Snap("hud_base_material"); });
+    add(0.3, [] { Dev("hudmat /ECOTIDebug/M_StencilOpacity.M_StencilOpacity"); });  // white, opacity = lens mask
+    add(0.8, [] { Snap("stencil_opacity"); });
+    add(0.3, [] { Dev("hudmat /ECOTIDebug/M_StencilViewUV.M_StencilViewUV"); });  // M_StencilView read at ViewportUV
+    add(0.8, [] { Snap("stencil_view_uv"); });
+    add(0.3, [] { Dev("hudmat reset"); Dev("hudwide 1"); });
     add(0.3, [] { GoggleModel(true); Dev("up"); });
     add(1.0, [] { Snap("night_no_nvg"); });
     add(0.3, [] { Dev("down"); });

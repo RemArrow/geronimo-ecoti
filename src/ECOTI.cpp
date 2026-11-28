@@ -1370,7 +1370,11 @@ extern "C" __declspec(dllexport) void ECOTI_Dev(const char* cmd) {
         V3 v;
         if (sscanf_s(c.c_str() + 5, "%lf %lf %lf", &v.x, &v.y, &v.z) == 3) { s_userWp = v; s_userWpSet = true; }
     } else if (c == "heat") UpdateHeat();
-    else if (c.rfind("hudwide ", 0) == 0) s_devHudWide = std::max(0.1, atof(c.c_str() + 8));  // "hudwide <k>": HUD stretched k x
+    else if (c.rfind("hudmat ", 0) == 0) {  // "hudmat <material path>": the HUD plane drawn with another material (debug)
+        GUObject* m = c.substr(7) == "reset" ? s_hudMat : LoadObject(c.c_str() + 7).ptr;
+        if (m && s_hud.comp) { Params mt(s_hud.comp, "SetMaterial"); mt.Set("ElementIndex", (int32_t)0).SetObj("Material", Object(m)).Call(); }
+        Log("ECOTI_Dev hudmat: {} on {}", m ? Object(m).Name() : "missing", s_hud.comp ? s_hud.comp.Name() : "no HUD");
+    } else if (c.rfind("hudwide ", 0) == 0) s_devHudWide = std::max(0.1, atof(c.c_str() + 8));  // "hudwide <k>": HUD stretched k x
     else Warn("ECOTI_Dev: unknown command '{}'", c);
 }
 

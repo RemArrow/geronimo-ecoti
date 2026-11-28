@@ -3,7 +3,7 @@
 # snapshotted first and put back after the game is closed (hash-verified); the harness never stays installed.
 # The game's "shot" screenshots taken during the run are copied to -Out in order, named after the log's SNAP lines.
 # Run it plainly (never pipe it into Select-Object -First: that stops the script before the restore).
-param([int]$Timeout = 300, [string]$Out = "$PSScriptRoot\..\build\shots")
+param([int]$Timeout = 300, [string]$Out = "$PSScriptRoot\..\build\shots", [string]$GameArgs = "")
 $ErrorActionPreference = "Stop"
 $g = "C:\Program Files (x86)\Steam\steamapps\common\GERONIMO\Geronimo\Binaries\Win64"
 $saves = "$env:LOCALAPPDATA\Geronimo\Saved\SaveGames"
@@ -41,7 +41,7 @@ try {
     if ($appid) { Set-Content "$g\steam_appid.txt" "2019620" -NoNewline }
     $ds = [Text.Encoding]::UTF8.GetString($doorstopBefore)
     if ($ds -match '(?m)^enabled\s*=\s*false') { [IO.File]::WriteAllText($doorstop, ($ds -replace '(?m)^enabled\s*=\s*false', 'enabled = true')); "GML was switched off: on for this run" }
-    Start-Process -FilePath "$g\Geronimo-Win64-Shipping.exe" -ArgumentList "-nohmd -windowed -ResX=1280 -ResY=720" | Out-Null
+    Start-Process -FilePath "$g\Geronimo-Win64-Shipping.exe" -ArgumentList ("-nohmd -windowed -ResX=1280 -ResY=720 " + $GameArgs) | Out-Null
     $deadline = $t0.AddSeconds($Timeout)
     while ((Get-Date) -lt $deadline) {
         Start-Sleep 3
